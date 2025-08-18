@@ -1,4 +1,8 @@
 #include "systemcalls.h"
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/wait.h>
+#include <fcntl.h>
 
 /**
  * @param cmd the command to execute with system()
@@ -16,8 +20,17 @@ bool do_system(const char *cmd)
  *   and return a boolean true if the system() call completed with success
  *   or false() if it returned a failure
 */
-
-    return true;
+    int ret = 0 ;
+    bool status = true ;
+    ret = system(cmd);
+    if(ret != -1){
+       status = true ;
+    }
+    else{
+       status = false ;
+    }
+    
+    return status;
 }
 
 /**
@@ -58,10 +71,44 @@ bool do_exec(int count, ...)
  *   as second argument to the execv() command.
  *
 */
+    pid_t pid;
+    int status;
+    bool ret ;
+
+    pid = fork();   // Create a child process
+
+    if (pid < 0) {
+        perror("fork failed");
+        exit(1);
+    }
+
+    if (pid == 0) {
+        
+        execv(command[0], command);
+
+        // If execv returns, it failed
+        perror("execv failed");
+        exit(1);
+    } else {
+        // Parent process
+        printf("Parent: waiting for child %d\n", pid);
+        if (waitpid(pid, &status, 0) == -1) {
+            perror("waitpid failed");
+            return false;
+        }
+        
+        if (WIFEXITED(status)&& WEXITSTATUS(status) == 0) {
+            printf("Parent: child exited with status %d\n", WEXITSTATUS(status));
+            ret = true ;
+        } else {
+            printf("Parent: child terminated abnormally\n");
+            ret = false ;
+        }
+    }
 
     va_end(args);
 
-    return true;
+    return ret;
 }
 
 /**
@@ -92,8 +139,49 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
  *   The rest of the behaviour is same as do_exec()
  *
 */
+    pid_t pid;
+    int status;
+    bool ret ;
+    
+    int fd = open(outputfile, O_WRONLY|O_TRUNC|O_CREAT, 0644);
+    if (fd < 0) { perror("open"); abort(); }
+
+    pid = fork();   // Create a child process
+
+    if (pid < 0) {
+        perror("fork failed");
+        exit(1);
+    }
+
+    if (pid == 0) {
+    
+        if (dup2(fd, STDOUT_FILENO) < 0) {
+            perror("dup2 failed");
+            exit(1);
+        }
+        close(fd); // not needed anymore after dup2
+        
+        execv(command[0], command);
+
+        // If execv returns, it failed
+        perror("execv failed");
+        exit(1);
+    } else {
+        close(fd);
+        // Parent process
+        printf("Parent: waiting for child %d\n", pid);
+        waitpid(pid, &status, 0);
+
+        if (WIFEXITED(status)&& WEXITSTATUS(status) == 0) {
+            printf("Parent: child exited with status %d\n", WEXITSTATUS(status));
+            ret = true ;
+        } else {
+            printf("Parent: child terminated abnormally\n");
+            ret = false ;
+        }
+    }
 
     va_end(args);
 
-    return true;
+    return ret;
 }
